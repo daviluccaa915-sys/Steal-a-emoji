@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Steal a Emoji - Brainrot Edition</title>
+    <style>
+        body { margin: 0; background: #050505; color: white; font-family: 'Comic Sans MS', sans-serif; overflow: hidden; touch-action: none; }
+        
+        #orientation-warning {
+            position: fixed; inset: 0; background: #000; z-index: 1000;
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+        }
+        @media (orientation: portrait) { #orientation-warning { display: flex; } }
+
+        canvas { display: block; }
+        
+        .stat { background: rgba(20,20,20,0.9); padding: 8px 15px; border-radius: 8px; border-left: 5px solid #ffeb3b; margin-bottom: 5px; font-weight: bold; pointer-events: auto; }
+        #hud { position: absolute; top: 10px; left: 10px; pointer-events: none; }
+        #top-right { position: absolute; top: 10px; right: 10px; }
+
+        .modal { 
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: #111; border: 3px solid #333; padding: 20px; border-radius: 15px;
+            display: none; width: 85%; max-width: 550px; z-index: 600; max-height: 85vh; overflow-y: auto;
+        }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(85px, 1fr)); gap: 10px; margin: 10px 0; }
+        .slot { aspect-ratio: 1/1; background: #222; border: 2px solid #444; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; border-radius: 10px; }
+        .slot.locked { opacity: 0.1; filter: grayscale(1); }
+        .rare-lbl { font-size: 9px; font-weight: bold; margin-top: 3px; }
+
+        #defend-overlay {
+            position: fixed; inset: 0; background: rgba(255,0,0,0.5); display: none;
+            flex-direction: column; align-items: center; justify-content: center; z-index: 800;
+        }
+        #defend-btn { background: #ff0000; color: white; border: 5px solid white; padding: 30px; border-radius: 50%; font-size: 25px; cursor: pointer; animation: pulse 0.3s infinite; }
+        
+        @keyframes pulse { 0% {transform: scale(1);} 50% {transform: scale(1.2);} 100% {transform: scale(1);} }
+        .btn { background: #ffeb3b; color: #000; border: none; padding: 12px; cursor: pointer; font-weight: bold; border-radius: 8px; }
+        .btn-cancel { background: #555; color: white; width: 100%; margin-top: 10px; }
+        #ads-modal { position: fixed; inset: 0; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 900; }
+        .auth-input { width: 95%; padding: 10px; margin: 5px 0; background: #000; color: white; border: 1px solid #444; }
+    </style>
+</head>
+<body>
+
+<div id="orientation-warning"><h1>🔄 GIRE PARA HORIZONTAL</h1></div>
+
+<div id="ads-modal">
+    <h1 style="color: #ffeb3b; font-size: 40px;">STEAL A EMOJI 🗿</h1>
+    <button class="btn" style="padding: 20px 50px; font-size: 20px;" onclick="startGame()">JOGAR</button>
+</div>
+
+<div id="defend-overlay">
+    <h1 style="color: white;">⚠️ O NPC ESTÁ ROUBANDO!</h1>
+    <button id="defend-btn" onclick="defendBase()">DEFENDER!</button>
+</div>
+
+<div id="hud">
+    <div class="stat">Dinheiro: <span style="color:#4eff4e">$<span id="money">25</span></span></div>
+    <div class="stat">Rebirths: <span id="rebirths">0</span> | Slots: <span id="slots-info">0/8</span></div>
+    <button class="btn" style="background: #2196F3; color: white; pointer-events: auto;" onclick="openIndex()">📖 INDEX</button>
+    <button class="btn" style="background: #f44336; color: white; pointer-events: auto; margin-left: 5px;" onclick="tryRebirth()">REBIRTH ($1k)</button>
+</div>
+
+<div id="top-right">
+    <button class="btn" style="background:rgba(0,0,0,0.6); color:white; font-size: 20px;" onclick="openSettings()">⋮</button>
+</div>
+
+<div id="settings-menu" class="modal">
+    <h3>CONTA & NUVEM</h3>
+    <input type="text" id="auth-user" class="auth-input" placeholder="Usuário">
+    <input type="password" id="auth-pass" class="auth-input" placeholder="Senha">
+    <div style="display: flex; gap: 5px; margin-bottom: 20px;">
+        <button class="btn" style="flex:1" onclick="handleAuth('signup')">CADASTRAR/SALVAR</button>
+        <button class="btn" style="flex:1; background:#2196F3; color:white;" onclick="handleAuth('login')">LOGIN</button>
+    </div>
+    <hr border="1">
+    <h3>SERVIDOR</h3>
+    <button class="btn" style="width:100%; background:#9c27b0; color:white;" onclick="toggleServer()">
+        MUDAR PARA SERVIDOR <span id="server-txt">PRIVADO</span>
+    </button>
+    <button class="btn btn-cancel" onclick="hideModals()">VOLTAR</button>
+</div>
+
+<div id="base-menu" class="modal">
+    <h2 id="menu-title">Base</h2>
+    <div class="grid" id="inventory-grid"></div>
+    <button class="btn" id="action-btn" style="display:none; width:100%; height: 50px; font-size: 18px;"></button>
+    <button class="btn btn-cancel" onclick="hideModals()">FECHAR</button>
+</div>
+
+<div id="index-menu" class="modal">
+    <h2>BRAINROT INDEX</h2>
+    <div class="grid" id="index-grid"></div>
+    <button class="btn btn-cancel" onclick="hideModals()">FECHAR</button>
+</div>
+
+<script>
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d");
+document.body.appendChild(canvas);
+const resize = () => { canvas.width = window.innerWidth; canvas.height = window.innerHeight; };
+window.addEventListener('resize', resize); resize();
+
+const EMOJI_DATA = {
+    "💀": { income: 1, val: 30, c: "#fff", l: "COMUM" },
+    "🗿": { income: 2, val: 50, c: "#fff", l: "COMUM" },
+    "🤓": { income: 3, val: 70, c: "#fff", l: "COMUM" },
+    "🚽": { income: 5, val: 120, c: "#2196F3", l: "RARO" },
+    "🤡": { income: 7, val: 180, c: "#2196F3", l: "RARO" },
+    "🔥": { income: 10, val: 250, c: "#2196F3", l: "RARO" },
+    "🫠": { income: 15, val: 400, c: "#9c27b0", l: "ÉPICO" },
+    "🪐": { income: 20, val: 600, c: "#9c27b0", l: "ÉPICO" },
+    "🦄": { income: 30, val: 1000, c: "#9c27b0", l: "ÉPICO" },
+    "🧬": { income: 50, val: 2500, c: "#ff9800", l: "LENDÁRIO" },
+    "👑": { income: 100, val: 5000, c: "#ff9800", l: "LENDÁRIO" },
+    "💎": { income: 200, val: 10000, c: "#ff9800", l: "LENDÁRIO" }
+};
+const EMOJI_LIST = Object.keys(EMOJI_DATA);
+
+let money = 25, rebirths = 0, unlocked = new Set(), bases = [], isPrivate = false, gameActive = false, underAttack = false;
+
+class Base {
+    constructor(id, x, y, color, isNPC) {
+        this.id = id; this.x = x; this.y = y; this.color = color;
+        this.isNPC = isNPC; this.inventory = []; 
+        this.rebirthCount = isNPC ? Math.floor(Math.random()*2) : rebirths;
+        this.npcMoney = isNPC ? 50 : 0;
+    }
+    get max() { return 8 + this.rebirthCount; }
+    draw() {
+        ctx.strokeStyle = this.color; ctx.lineWidth = 4;
+        ctx.strokeRect(this.x, this.y, 110, 110);
+        ctx.fillStyle = this.color; ctx.font = "bold 11px Arial";
+        ctx.fillText(this.isNPC ? `NPC ${this.id} ($${Math.floor(this.npcMoney)})` : "SUA BASE", this.x, this.y - 10);
+        this.inventory.forEach((e, i) => { if(i < 4) ctx.fillText(e, this.x + 5 + (i*25), this.y + 40); });
+        ctx.fillStyle = "white"; ctx.fillText(`📦 ${this.inventory.length}/${this.max} | R:${this.rebirthCount}`, this.x + 5, this.y + 100);
+    }
+}
+
+function initBases() {
+    // Salva o inventário do player se ele já existir
+    let currentPlayerInv = bases.length > 0 ? bases[0].inventory : [];
+    let currentPlayerRebirths = rebirths;
+
+    bases = [];
+    const num = isPrivate ? 1 : 8;
+    for(let i=0; i<num; i++){
+        const a = (i/8)*Math.PI*2;
+        const x = (canvas.width/2) + Math.cos(a)*(canvas.width*0.35) - 55;
+        const y = (canvas.height/2) + Math.sin(a)*(canvas.height*0.35) - 55;
+        let b = new Base(i, x, y, i==0?"#0f0":"#f44", i!=0);
+        
+        if(i === 0) {
+            b.inventory = currentPlayerInv;
+            b.rebirthCount = currentPlayerRebirths;
+        } else {
+            // NPCs começam com alguns brainrots aleatórios
+            for(let j=0; j<3; j++) b.inventory.push(EMOJI_LIST[Math.floor(Math.random()*5)]);
+        }
+        bases.push(b);
+    }
+}
+
+// IA Evolutiva dos NPCs
+setInterval(() => {
+    if(!gameActive || isPrivate) return;
+    bases.forEach(b => {
+        if(!b.isNPC) return;
+        // Renda passiva dos NPCs
+        b.inventory.forEach(e => b.npcMoney += (EMOJI_DATA[e].income / 2));
+        // Compra na esteira
+        if(b.npcMoney >= 25 && b.inventory.length < b.max) {
+            b.npcMoney -= 25; b.inventory.push(EMOJI_LIST[Math.floor(Math.random()*EMOJI_LIST.length)]);
+        }
+        // Rebirth do NPC
+        if(b.npcMoney >= 1000) {
+            b.npcMoney -= 1000;
+            b.rebirthCount++;
+            b.inventory = []; // Opcional: NPCs resetam igual ao player no Rebirth
+        }
+        // Tentativa de roubo
+        if(Math.random() < 0.05) {
+            let target = bases[Math.floor(Math.random()*bases.length)];
+            if(target.id !== b.id && target.inventory.length > 0) {
+                if(!target.isNPC) { if(!underAttack) startDefense(); }
+                else if(b.inventory.length < b.max) b.inventory.push(target.inventory.splice(0,1)[0]);
+            }
+        }
+    });
+}, 3000);
+
+function startDefense() {
+    underAttack = true; document.getElementById("defend-overlay").style.display = "flex";
+    setTimeout(() => { if(underAttack) { bases[0].inventory.splice(0,1); endDefense(); alert("O NPC TE ROUBOU!"); } }, 2000);
+}
+function defendBase() { alert("DEFESA EPIC!"); endDefense(); }
+function endDefense() { underAttack = false; document.getElementById("defend-overlay").style.display = "none"; }
+
+function handleAuth(type) {
+    const u = document.getElementById("auth-user").value;
+    const p = document.getElementById("auth-pass").value;
+    if(!u || !p) return;
+    if(type === 'signup') {
+        localStorage.setItem(`save_${u}`, JSON.stringify({p, m:money, r:rebirths, i:bases[0].inventory, u:Array.from(unlocked)}));
+        alert("CONTA SALVA!");
+    } else {
+        const s = JSON.parse(localStorage.getItem(`save_${u}`));
+        if(s && s.p === p) {
+            money = s.m; rebirths = s.r; bases[0].inventory = s.i; bases[0].rebirthCount = rebirths; unlocked = new Set(s.u);
+            alert("BEM VINDO!"); hideModals();
+        }
+    }
+}
+
+function openIndex() {
+    const g = document.getElementById("index-grid"); g.innerHTML = "";
+    EMOJI_LIST.forEach(e => {
+        const div = document.createElement("div"); div.className = `slot ${unlocked.has(e) ? "" : "locked"}`;
+        div.innerHTML = unlocked.has(e) ? `${e}<span class="rare-lbl" style="color:${EMOJI_DATA[e].c}">${EMOJI_DATA[e].l}</span>` : "?";
+        g.appendChild(div);
+    });
+    document.getElementById("index-menu").style.display = "block";
+}
+
+function openBaseMenu(b) {
+    const g = document.getElementById("inventory-grid"); g.innerHTML = "";
+    document.getElementById("base-menu").style.display = "block";
+    const btn = document.getElementById("action-btn"); btn.style.display = "none";
+    b.inventory.forEach((item, idx) => {
+        const div = document.createElement("div"); div.className = "slot";
+        div.innerHTML = `${item}<span class="rare-lbl" style="color:${EMOJI_DATA[item].c}">${EMOJI_DATA[item].l}</span>`;
+        div.onclick = () => {
+            btn.style.display = "block";
+            if(b.isNPC) {
+                btn.innerText = `ROUBAR ${item}`; btn.onclick = () => {
+                    if(bases[0].inventory.length < bases[0].max && Math.random() > 0.5) {
+                        bases[0].inventory.push(b.inventory.splice(idx,1)[0]); unlocked.add(item);
+                        alert("SUCESSO!");
+                    } else alert("O NPC TE VIU!"); hideModals();
+                };
+            } else {
+                btn.innerText = `VENDER POR $${EMOJI_DATA[item].val}`;
+                btn.onclick = () => { money += EMOJI_DATA[item].val; b.inventory.splice(idx,1); openBaseMenu(b); };
+            }
+        };
+        g.appendChild(div);
+    });
+}
+
+function tryRebirth() { 
+    if(money >= 1000) { 
+        money -= 1000; rebirths++; bases[0].rebirthCount++; 
+        bases[0].inventory = []; // Reset de inventário no rebirth
+        alert("REBIRTH! +1 SLOT"); 
+    } else alert("PRECISA DE $1000");
+}
+
+function toggleServer() { 
+    isPrivate = !isPrivate; 
+    document.getElementById("server-txt").innerText = isPrivate ? "PÚBLICO" : "PRIVADO"; 
+    initBases(); 
+    hideModals(); 
+}
+
+function openSettings() { document.getElementById("settings-menu").style.display = "block"; }
+function hideModals() { document.querySelectorAll(".modal").forEach(m => m.style.display="none"); }
+
+canvas.onclick = (e) => {
+    const mx = e.clientX, my = e.clientY;
+    // Clique na Esteira Central
+    if(mx > canvas.width/2-60 && mx < canvas.width/2+60 && my > canvas.height/2-60 && my < canvas.height/2+60) {
+        if(money >= 25 && bases[0].inventory.length < bases[0].max) {
+            money -= 25; const e = EMOJI_LIST[Math.floor(Math.random()*EMOJI_LIST.length)];
+            bases[0].inventory.push(e); unlocked.add(e);
+        }
+    }
+    bases.forEach(b => { if(mx > b.x && mx < b.x+110 && my > b.y && my < b.y+110) openBaseMenu(b); });
+};
+
+// Renda do Player
+setInterval(() => { if(bases[0]) bases[0].inventory.forEach(e => money += EMOJI_DATA[e].income); }, 1000);
+
+function update() {
+    ctx.fillStyle = "#050505"; ctx.fillRect(0,0,canvas.width, canvas.height);
+    // Esteira Central
+    ctx.fillStyle = "#222"; ctx.beginPath(); ctx.roundRect(canvas.width/2-60, canvas.height/2-60, 120, 120, 20); ctx.fill();
+    ctx.fillStyle = "#ffeb3b"; ctx.textAlign="center"; ctx.font="bold 16px Arial"; ctx.fillText("ESTEIRA", canvas.width/2, canvas.height/2);
+    ctx.font="12px Arial"; ctx.fillText("$25", canvas.width/2, canvas.height/2+20); ctx.textAlign="left";
+    
+    bases.forEach(b => b.draw());
+    document.getElementById("money").innerText = Math.floor(money);
+    document.getElementById("rebirths").innerText = rebirths;
+    if(bases[0]) document.getElementById("slots-info").innerText = `${bases[0].inventory.length}/${bases[0].max}`;
+    requestAnimationFrame(update);
+}
+
+function startGame() { document.getElementById("ads-modal").style.display="none"; initBases(); gameActive=true; update(); }
+</script>
+</body>
+</html>
